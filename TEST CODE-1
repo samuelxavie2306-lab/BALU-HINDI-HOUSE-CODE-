@@ -1,0 +1,147 @@
+#define BLYNK_TEMPLATE_ID "TMPL3HpkI3iv4"
+#define BLYNK_TEMPLATE_NAME "BALU TEST"
+#define BLYNK_AUTH_TOKEN "EXwlVWv5dv5pMB_tRAr2EcSyJPATkv-O"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+
+/************ WIFI ************/
+char ssid[] = "Airtel_xavi_9172";
+char pass[] = "air86274";
+
+/************ Relay Pins (Active LOW) ************/
+#define RELAY_SALT 27
+#define RELAY_GOOD 26
+
+/************ Float Switch Pins ************/
+#define FLOAT_SALT 32
+#define FLOAT_GOOD 33
+
+/************ State ************/
+int saltMotor = 0;
+int goodMotor = 0;
+int mode = 0; // 0 = Manual, 1 = Auto
+
+int saltState = HIGH; // HIGH = Empty, LOW = Full
+int goodState = HIGH; // HIGH = Empty, LOW = Full
+
+/************ BLYNK ************/
+// Salt Motor manual override
+BLYNK_WRITE(V1) {
+  if (mode == 0) { // Manual mode
+    int cmd = param.asInt();
+    if (cmd == 1) {
+      if (saltState == HIGH) { // Empty → allow ON
+        saltMotor = 1;
+        digitalWrite(RELAY_SALT, LOW);
+        Serial.println("Salt motor turned ON (manual)");
+      } else {
+        saltMotor = 0;
+        digitalWrite(RELAY_SALT, HIGH);
+        Blynk.virtualWrite(V1, 0);
+        Serial.println("Salt motor blocked: tank full (manual)");
+      }
+    } else {
+      saltMotor = 0;
+      digitalWrite(RELAY_SALT, HIGH);
+      Serial.println("Salt motor turned OFF (manual)");
+    }
+  }
+}
+
+// Good Motor manual override
+BLYNK_WRITE(V2) {
+  if (mode == 0) { // Manual mode
+    int cmd = param.asInt();
+    if (cmd == 1) {
+      if (goodState == HIGH) { // Empty → allow ON
+        goodMotor = 1;
+        digitalWrite(RELAY_GOOD, LOW);
+        Serial.println("Good motor turned ON (manual)");
+      } else {
+        goodMotor = 0;
+        digitalWrite(RELAY_GOOD, HIGH);
+        Blynk.virtualWrite(V2, 0);
+        Serial.println("Good motor blocked: tank full (manual)");
+      }
+    } else {
+      goodMotor = 0;
+      digitalWrite(RELAY_GOOD, HIGH);
+      Serial.println("Good motor turned OFF (manual)");
+    }
+  }
+}
+
+// Mode switch
+BLYNK_WRITE(V3) {
+  mode = param.asInt(); // 0 = Manual, 1 = Auto
+  Serial.print("Mode changed to: ");
+  Serial.println(mode == 0 ? "Manual" : "Auto");
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(RELAY_SALT, OUTPUT);
+  pinMode(RELAY_GOOD, OUTPUT);
+  digitalWrite(RELAY_SALT, HIGH);
+  digitalWrite(RELAY_GOOD, HIGH);
+
+  pinMode(FLOAT_SALT, INPUT_PULLUP);
+  pinMode(FLOAT_GOOD, INPUT_PULLUP);
+
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+  Serial.println("Blynk Receiver Ready (No LoRa)");
+}
+
+void loop() {
+  Blynk.run();
+
+  // Read float switches directly
+  saltState = digitalRead(FLOAT_SALT);
+  goodState = digitalRead(FLOAT_GOOD);
+
+  // Push float states to Blynk (use V4, V5 for monitoring widgets)
+  Blynk.virtualWrite(V4, saltState);  
+  Blynk.virtualWrite(V5, goodState);  
+
+  // ---- AUTO MODE ----
+  if (mode == 1) {
+    if (saltState == HIGH) { // Empty → ON
+      digitalWrite(RELAY_SALT, LOW);
+      saltMotor = 1;
+    } else {
+      digitalWrite(RELAY_SALT, HIGH);
+      saltMotor = 0;
+    }
+
+    if (goodState == HIGH) { // Empty → ON
+      digitalWrite(RELAY_GOOD, LOW);
+      goodMotor = 1;
+    } else {
+      digitalWrite(RELAY_GOOD, HIGH);
+      goodMotor = 0;
+    }
+
+    // Keep Blynk switches synced with motor states
+    Blynk.virtualWrite(V1, saltMotor);
+    Blynk.virtualWrite(V2, goodMotor);
+  }
+
+  // ---- MANUAL MODE AUTO-OFF ----
+  if (mode == 0) {
+    if (saltMotor == 1 && saltState == LOW) {
+      digitalWrite(RELAY_SALT, HIGH);
+      saltMotor = 0;
+      Blynk.virtualWrite(V1, 0);
+      Serial.println("Salt motor stopped automatically: tank full (manual)");
+    }
+    if (goodMotor == 1 && goodState == LOW) {
+      digitalWrite(RELAY_GOOD, HIGH);
+      goodMotor = 0;
+      Blynk.virtualWrite(V2, 0);
+      Serial.println("Good motor stopped automatically: tank full (manual)");
+    }
+  }
+}
+
